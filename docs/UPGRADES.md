@@ -1,32 +1,34 @@
-# Declarative installation upgrades (rc.6)
+# Declarative installation upgrades
 
-These commands are available in rc.6 and are absent from rc.5 binaries. `plan` and `check` never apply Kubernetes resources;
-`render` writes local files only. Imperative apply, automatic rollback and a
-cluster phase/status store are not implemented.
+Use the CLI from the **target** release. The upgrade commands first shipped
+in rc.6. `plan` and `check` inspect the installation. `render` writes local
+files. The operator controls when to apply manifests and when to roll back.
 
 ## One source configuration, one bundle
 
-Use the target release's CLI binary. `--target` must match that binary's version;
-`dev` builds may use a target name for local testing. A release name does not
-verify an image's provenance: verify the release's signatures/attestations and
-use its published immutable runtime digest. Controller and Agent share `--image`.
-Runner remains separately pinned; the existing `spawnpod-runner` Secret is reused.
+The examples use the target `spawnpod` binary on your PATH. Omitting `--target`
+selects that binary's version. If you set it explicitly, the version must
+match the binary. Development builds allow a target name for local testing.
+
+[Verify the release and images](INSTALL.md#verify-the-downloaded-package)
+first. Use the same runtime digest for the controller and agent via `--image`.
+Pin Runner separately and keep the existing `spawnpod-runner` Secret.
 
 ```sh
-spawnpod upgrade plan --config config.yaml --target v0.1.0-rc.6 \
+spawnpod upgrade plan --config config.yaml \
   --image "$RUNTIME_IMAGE" --runner-image "$RUNNER_IMAGE"
 
 # Add --kubeconfig for read-only discovery of mounted Agent, Controller and Pods.
-spawnpod upgrade plan --config config.yaml --target v0.1.0-rc.6 \
+spawnpod upgrade plan --config config.yaml \
   --image "$RUNTIME_IMAGE" --runner-image "$RUNNER_IMAGE" \
   --kubeconfig "$KUBECONFIG"
 
-spawnpod upgrade render --config config.yaml --target v0.1.0-rc.6 \
+spawnpod upgrade render --config config.yaml \
   --image "$RUNTIME_IMAGE" --runner-image "$RUNNER_IMAGE" \
   --output-dir k3s/spawnpod-next
 
 # Preview only: exit nonzero if managed files would change; writes nothing.
-spawnpod upgrade render --config config.yaml --target v0.1.0-rc.6 \
+spawnpod upgrade render --config config.yaml \
   --image "$RUNTIME_IMAGE" --runner-image "$RUNNER_IMAGE" \
   --output-dir k3s/spawnpod-next --check
 ```
@@ -68,9 +70,8 @@ are shown in the plan and reused by mounted config checks.
 
 ## Upgrade gates: drain, stop, policy, switch
 
-rc.6 P0 uses a drained upgrade with a maintenance interval. It does not expand
-admission to two Agent generations. rc.4/rc.5 reject expanded admission; changing
-policy under a running old Controller is unsafe.
+Schedule a maintenance interval. Admission allows one agent generation at a
+time. Stop the old controller before changing the policy.
 
 1. Run the **current** binary's `doctor --installation` using the current source
    configuration. Identify the actual mounted configuration, runtime digest,
@@ -89,7 +90,7 @@ policy under a running old Controller is unsafe.
 5. Verify the target bundle and live prerequisites:
 
    ```sh
-   spawnpod upgrade check --config config.yaml --target v0.1.0-rc.6 \
+   spawnpod upgrade check --config config.yaml \
      --image "$RUNTIME_IMAGE" --runner-image "$RUNNER_IMAGE" \
      --manifests k3s/spawnpod-next --kubeconfig "$KUBECONFIG" --phase switch
    ```
@@ -161,13 +162,7 @@ Secret, records or artifacts. Back up manifests/metadata privately; the bundle
 contains only a Secret reference, never Runner credentials. Historical incident
 archives are evidence, not a coherent rollback revision.
 
-## rc.5 incident evidence and release gates
-
-The supplied historical snapshots contain a healthy later Controller after
-multiple restarts. Their validations match rc.5 output exactly, and their API
-match defaults are already accepted by rc.5. They do not include the previous
-failing startup log. The historical root cause remains **unproved**; we do not
-attribute it to `reflect.DeepEqual` or claim to have reproduced that exact failure.
+## Troubleshooting startup failures
 
 Startup and CLI doctor report version, architecture, executable SHA256 and
 normalized configuration SHA256. Mounted configuration mismatches also report
@@ -183,4 +178,4 @@ normalized.
 
 Release acceptance must include a target-server upgrade/recovery and a real
 Forgejo smoke job. Local host Controller acceptance is not a substitute for a
-complete containerized Controller/Runner installation. See `docs/VALIDATION.md`.
+complete containerized Controller/Runner installation. See the [validation results](VALIDATION.md).

@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.27.2'
+          go-version: '1.27.5'
       - run: make check
       - run: go test -race -short ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.27.2'
+          go-version: '1.27.5'
       - name: Prepare disposable K3s/Forgejo test dependencies
         run: |
           sudo apt-get update -qq
@@ -56,7 +56,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.27.2'
+          go-version: '1.27.5'
       - name: Verify tag matches declared version
         env:
           RELEASE_VERSION: ${{ github.ref_name }}

@@ -3,7 +3,6 @@ package supervisor
 import (
 	"context"
 	"errors"
-	"golang.org/x/sys/unix"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestMain(m *testing.M) {
@@ -78,17 +79,27 @@ func startServer(t *testing.T) (string, *Server) {
 			t.Error("server did not stop")
 		}
 	})
-	deadline := time.Now().Add(time.Second)
-	for {
-		if _, err := os.Stat(socket); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("socket not created")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForSupervisor(t, socket)
 	return socket, server
+}
+
+// The Unix socket path can exist between bind and listen. Both supervisors
+// support ping, so wait for an actual reply before sending a command.
+func waitForSupervisor(t *testing.T, socket string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	for {
+		err := Run(ctx, socket, Request{Op: "ping"}, func(Event) error { return nil })
+		if err == nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("supervisor ping failed: %v", err)
+		case <-time.After(time.Millisecond):
+		}
+	}
 }
 
 func TestRunStreamsAndExitCode(t *testing.T) {

@@ -1,5 +1,6 @@
 # Operator-owned example, not generated installation output.
-# Replace the runtime digest, reserved ClusterIP and verified upstream IP before use.
+# Replace the runtime digest, reserved ClusterIP, host and both copies of the
+# upstream IP before use. The proxy rejects the example documentation address.
 # Use sourceProxyPolicy: pod-selector for post-DNAT CNI enforcement; verify locally.
 apiVersion: v1
 kind: ServiceAccount
@@ -19,9 +20,9 @@ data:
     listen: 0.0.0.0:3128
     maxConnections: 128
     routes:
-      - host: git.dmedovich.com
+      - host: forgejo.example.com
         port: 443
-        address: 138.124.231.231 # RFC observation; verify before deployment.
+        address: 192.0.2.1
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -48,7 +49,7 @@ spec:
   egress:
     - to:
         - ipBlock:
-            cidr: 138.124.231.231/32
+            cidr: 192.0.2.1/32
       ports:
         - protocol: TCP
           port: 443

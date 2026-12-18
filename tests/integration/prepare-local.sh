@@ -35,7 +35,7 @@ agent = "localhost/spawnpod-agent@" + os.environ["SPAWNPOD_SMOKE_AGENT_DIGEST"]
 job = "docker.io/library/alpine@" + os.environ["SPAWNPOD_SMOKE_JOB_DIGEST"]
 source = source.replace('kubeconfig: ""', 'kubeconfig: ' + root + '/.local/kubeconfig')
 source = source.replace('socketPath: /run/spawnpod/backend.sock', 'socketPath: ' + root + '/.local/run/backend.sock')
-source = source.replace('registry.example.com/spawnpod-agent@sha256:' + 'a' * 64, agent)
+source = source.replace('registry.example.com/spawnpod@sha256:' + 'a' * 64, agent)
 source = source.replace('registry.example.com/ci-base@sha256:' + 'b' * 64, job)
 for old, new in {
     'maxPods: 16': 'maxPods: 2',

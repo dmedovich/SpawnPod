@@ -6,8 +6,10 @@ it is considered a validated deployment platform.
 
 ## Prepare the source
 
-Update `VERSION`, the specification and `docs/releases/VERSION.md` for each
-new release. Run:
+Update `VERSION`, the README, the specification and the download and signature
+examples in the installation and release guides. Add matching notes in
+`docs/releases/` and record what you tested in [VALIDATION.md](VALIDATION.md).
+Run the same checks as CI.
 
 ```sh
 make check
@@ -16,13 +18,15 @@ go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 git diff --check
 ```
 
-`make check` includes a 100-second keepalive regression. The short test suite
+`make check` checks the release version in the public guides and includes a
+100-second keepalive regression. The short test suite
 skips that test. Review linked dependency licenses and the
 [validation results](VALIDATION.md), then commit the release sources.
 
 ## Build the artifacts
 
-Use Go 1.27.2, Podman and a clean working tree:
+Use Go 1.27.5, Python 3, GNU coreutils, GNU tar, binutils, Podman and a
+clean working tree.
 
 ```sh
 make release
@@ -45,7 +49,9 @@ the digest reported by the registry before using it in configuration.
 
 For a development build from uncommitted sources, use
 `SPAWNPOD_ALLOW_DIRTY=1 ./scripts/release.sh`. Its provenance is marked dirty.
-The packaging scripts do not upload artifacts or install into a cluster.
+Only tracked files under `docs/` and `deploy/` are eligible for packaging.
+Add new examples to Git before previewing them. Keep credentials outside
+these directories. The scripts do not upload artifacts or install into a cluster.
 
 ## Publish
 
@@ -72,7 +78,7 @@ archive with `gh attestation verify ARCHIVE -R dmedovich/SpawnPod`. Verify the
 image reference recorded in `GHCR_DIGEST` with:
 
 ```sh
-release_version=v0.1.0-rc.6 # replace with the downloaded release tag
+release_version=v0.1.0-rc.7 # replace with the downloaded release tag
 cosign verify "$(cat GHCR_DIGEST)" \
   --certificate-identity "https://github.com/dmedovich/SpawnPod/.github/workflows/release.yml@refs/tags/$release_version" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com

@@ -178,21 +178,13 @@ func TestShutdownWaitsForActiveProcessCleanup(t *testing.T) {
 	defer cancel()
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(ctx) }()
-	deadline := time.Now().Add(time.Second)
-	for {
-		if _, err := os.Stat(socket); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("server did not start")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForSupervisor(t, socket)
 	marker := filepath.Join(t.TempDir(), "pid")
 	result := make(chan error, 1)
 	go func() {
 		result <- Run(context.Background(), socket, Request{Op: "run", ID: "shutdown", Env: map[string]string{"MARKER": marker}, Argv: []string{"sh", "-c", `echo $$ > "$MARKER"; exec sleep 30`}, TimeoutMillis: 4000}, func(Event) error { return nil })
 	}()
+	deadline := time.Now().Add(time.Second)
 	var data []byte
 	for {
 		var err error

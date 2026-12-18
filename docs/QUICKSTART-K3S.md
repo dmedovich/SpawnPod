@@ -1,36 +1,54 @@
 # Forgejo + K3s quickstart
 
-This is the reference `infra` (controller/Runner) and `ci` (workloads)
-installation. Use an existing K3s cluster with enforcing NetworkPolicy and
-stable ValidatingAdmissionPolicy. Follow [package verification and image
-preparation](INSTALL.md) first. Use official Forgejo Runner 13.1.0.
+Run a first Forgejo workflow in an isolated Pod, then watch SpawnPod remove
+the Pod. Start with a Linux/amd64 K3s test cluster (Kubernetes 1.34 or later)
+with enforcing NetworkPolicy and ValidatingAdmissionPolicy. Use dedicated
+`infra` and `ci` namespaces. The example changes admission at cluster scope
+and denies traffic for **every Pod in `ci`**. Check your kubectl context first.
+
+Follow [package verification](INSTALL.md#verify-the-downloaded-package) and
+[image preparation](INSTALL.md#prepare-runtime-and-runner-images). Run the
+commands below in the extracted package directory with `RUNTIME_IMAGE` and
+`RUNNER_IMAGE` set to the verified digest references.
 
 ## 1. Prepare configuration and images
 
-Copy `deploy/config.example.yaml` to private `operator.yaml`. Replace the
-placeholder image digests with published manifest digests. The job image
-needs `/bin/sh` and the tools used by steps, must work as UID/GID 10001, and
-must support a read-only root filesystem. Select the node architecture.
-Keep services disabled and the default profile isolated for this first test.
+```sh
+kubectl config current-context
+install -m 600 deploy/config.example.yaml operator.yaml
+${EDITOR:-vi} operator.yaml
+```
 
-For a small `count/configmaps: 32` quota, consider
-`controller.tombstoneRetention: 10m`. The default is `24h`; valid values are
-`1m` through `24h`. Budget records for active jobs plus jobs completed during
-retention, and leave headroom for reconciliation/API delays. For example,
-two jobs per minute with ten-minute retention consume about twenty cleaned
-records, plus active jobs. This estimate is not a concurrency guarantee.
+| Field in `operator.yaml` | Value for this run |
+| --- | --- |
+| `agentImage` | The entire `RUNTIME_IMAGE` reference, identical to `--controller-image` |
+| `profiles.default.image` | Approved job image with `/bin/sh`, `id`, `uname` and `cat`, usable as UID/GID 10001 with a read-only root filesystem |
+| `profiles.default.network` | `isolated` |
+| `controller.enableServices` | `false` |
+| `kubernetes.kubeconfig` | Absolute path to the local admin kubeconfig for the same cluster as kubectl |
+
+Paste full image references with 64 lowercase hexadecimal digest characters.
+The YAML loader does not expand environment variables. The renderer removes
+the local kubeconfig path and configures in-cluster credentials.
+
+Each completed job retains one ConfigMap for retries. At one job per minute,
+the default `24h` retention would need 1,440 records, exceeding the example
+`maxConfigMaps: 1024` quota even if all Pods were removed on time. Size the
+quota for active jobs, completed jobs within the retention window, other
+ConfigMaps and cleanup delays. Alternatively, shorten
+`controller.tombstoneRetention` (allowed range `1m` to `24h`). At that same
+rate, `1h` retains about 60 completed records and limits retry history to an hour.
 
 ```sh
 ./spawnpod validate --config operator.yaml
 ./spawnpod render-admission --config operator.yaml > admission.yaml
 ./spawnpod render-deployment --config operator.yaml \
-  --controller-image registry.example.com/spawnpod@sha256:YOUR_RUNTIME_DIGEST \
-  --runner-image data.forgejo.org/forgejo/runner@sha256:YOUR_RUNNER_DIGEST \
+  --controller-image "$RUNTIME_IMAGE" --runner-image "$RUNNER_IMAGE" \
   > installation.yaml
 ```
 
-Use complete 64-character lowercase digests. Validation prints
-`configuration valid`. Rendered YAML includes resource totals as comments.
+Validation prints `configuration valid`. The examples pass syntax checks
+even with placeholder digests. Rendered YAML includes resource totals as comments.
 Review it before applying. Namespace/RBAC and the default-deny manifest are
 maintained in `deploy/`; admission and installation YAML are generated.
 
@@ -38,19 +56,19 @@ maintained in `deploy/`; admission and installation YAML are generated.
 
 ```sh
 kubectl apply -f deploy/security.yaml
-kubectl apply -f admission.yaml
 kubectl apply -f deploy/network-default-deny.yaml
+kubectl apply -f admission.yaml
 kubectl -n ci get resourcequota,limitrange,networkpolicy
 ```
 
-Expected: `spawnpod-namespace-budget` quota, `spawnpod-container-ceilings`
-LimitRange and `spawnpod-default-deny`.
+Look for the `spawnpod-namespace-budget` quota, `spawnpod-container-ceilings`
+LimitRange and `spawnpod-default-deny` policy.
 The default-deny policy selects every Pod in `ci` and denies both directions.
 The original `spawnpod.dev/managed: "true"` selector is also accepted at
 controller startup. Extra selector requirements or allow rules are rejected.
 Policies are additive: this check cannot establish that another policy has
 not granted access. Verify packet isolation separately using the existing
-[acceptance suite](../tests/integration/README.md).
+[acceptance suite](https://github.com/dmedovich/SpawnPod/tree/main/tests/integration).
 
 Do not remove admission or namespace security labels to bypass a failed
 preflight. Regenerate admission after changing images, profiles or budgets.
@@ -59,11 +77,14 @@ manifests together. Keep the namespaces and durable records until jobs drain.
 
 ## 3. Register Runner and create its Secret
 
-Register the official Runner with your Forgejo instance using its interactive
-registration flow. Keep the generated UUID and shared secret private. Copy
+For a first test, [register the Runner](https://forgejo.org/docs/v15.0/admin/actions/registration/)
+in the test repository under **Settings → Actions → Runners**. Keep the
+generated UUID and shared secret private. Copy
 `deploy/release/runner.example.yaml` to a private location outside the repo,
 with file mode 0600, and fill `server.connections.forgejo.url`, `uuid`, and
-`token`. The `spawnpod` label image must equal the default profile's image.
+`token`. The image after `spawnpod:spawnpod://` must exactly match
+`profiles.default.image`. Keep `runner.timeout` at or below
+`profiles.default.maxLifetime`, or SpawnPod will reject the job.
 
 For example, prepare a private temporary file with no credentials in shell
 arguments or history:
@@ -106,9 +127,8 @@ kubectl apply --dry-run=client -f installation.yaml
 sed '/^---$/,$d' installation.yaml | kubectl apply -f -
 ```
 
-Set `kubernetes.kubeconfig` in a local copy of operator.yaml to your admin
-kubeconfig path; the renderer omits it from the in-cluster configuration.
-Run the controller identity check and the operator installation check:
+Run both checks with an admin kubeconfig that permits impersonating the
+controller ServiceAccount.
 
 ```sh
 ./spawnpod doctor --config operator.yaml --as-controller --strict
@@ -149,10 +169,11 @@ cleanup or reviewing the budget, not disabling security checks.
 
 ## 6. Run a real workflow and check cleanup
 
-Copy `deploy/release/workflow-smoke.yml` to `.forgejo/workflows/spawnpod-smoke.yml`
-in a test repository with Actions enabled. Dispatch it in Forgejo. It uses no
-checkout action, Node or external network dependency. Watch resources in a
-second terminal while it runs:
+Copy [the smoke workflow](../deploy/release/workflow-smoke.yml) to
+`.forgejo/workflows/spawnpod-smoke.yml` in a test repository with Actions
+enabled. Commit it to the default branch. It needs no checkout, Node or
+external network access. Start these watchers in separate terminals before
+dispatching it in Forgejo, since the Pod can disappear quickly.
 
 ```sh
 kubectl -n ci get pods -l spawnpod.dev/managed=true --watch
@@ -161,7 +182,7 @@ kubectl -n infra logs deployment/spawnpod -c controller --follow
 
 Check three results independently:
 
-1. Forgejo reports the workflow **successful**, with the expected command output.
+1. Forgejo reports **success** and prints `SpawnPod smoke test passed`.
 2. A CI Pod was created and lifecycle logs include `environment.created`,
    `environment.ready`, `execution.started`, `execution.finished` with
    `exit_code=0`, and `environment.cleanup.completed`, correlated by `environment_id`.

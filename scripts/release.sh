@@ -34,11 +34,12 @@ for component in spawnpod spawnpod-agent spawnpod-source-proxy; do
     -ldflags "-s -w -X main.version=$release_version" \
     -o "$release_stage/$component" "./cmd/$component"
 done
-cp LICENSE README.md VERSION go.mod go.sum "$release_stage/"
-cp -R docs "$release_stage/"
-mkdir -p "$release_stage/deploy" "$release_stage/third-party"
-cp deploy/security.yaml deploy/network-default-deny.yaml deploy/config.example.yaml "$release_stage/deploy/"
-cp -R deploy/release "$release_stage/deploy/"
+cp LICENSE README.md CONTRIBUTING.md VERSION go.mod go.sum "$release_stage/"
+# Operators may keep ignored credentials next to the examples. Package only
+# tracked documentation and deployment assets, including local edits in previews.
+git ls-files -z -- docs/ deploy/release/ deploy/security.yaml deploy/network-default-deny.yaml deploy/config.example.yaml |
+  xargs -0 cp --parents --no-dereference --target-directory="$release_stage" --
+mkdir -p "$release_stage/third-party"
 go_license=''
 for candidate in "$(go env GOROOT)/LICENSE" /usr/share/licenses/golang/LICENSE /usr/share/licenses/golang-src/LICENSE; do
   if [[ -f "$candidate" ]]; then go_license=$candidate; break; fi

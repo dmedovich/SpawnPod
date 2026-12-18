@@ -5,9 +5,19 @@ jobs:
   smoke:
     runs-on: spawnpod
     steps:
-      - name: Verify execution
+      - name: Check the job identity and write to the workspace
+        shell: sh
         run: |
+          set -eu
           id
           uname -m
           pwd
+          test "$(id -u)" -ne 0
+          test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token
+          echo "hello from step one" > message.txt
+      - name: Read the same workspace in another step
+        shell: sh
+        run: |
+          set -eu
+          test "$(cat message.txt)" = "hello from step one"
           echo "SpawnPod smoke test passed"

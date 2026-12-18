@@ -1,10 +1,10 @@
-# Controlled source networking (RC7 candidate)
+# Controlled source networking
 
-This runbook accompanies `RC7-AUDIT-AND-PLAN.md`. Local K3s v1.34.12 network and
-two-label official Runner v13.1.0 and isolated RC6 upgrade/rollback gates passed.
-Private checkout and scoped OCI push/pull passed locally through the proxy.
-Target-CNI checks remain for operator acceptance after release. The operator examples
-must be adapted and verified on each installation.
+Use the source profile for jobs that need HTTPS checkout or access to a
+specific registry. Keep other jobs on the isolated profile. On local K3s,
+the official Runner exercised both profiles, private checkout and a scoped
+OCI push and pull. Review the [test conditions](VALIDATION.md) and verify
+packet denials on your own cluster before enabling source jobs.
 
 ## Runtime and configuration
 
@@ -30,7 +30,7 @@ TLS record ten seconds. Requests/tunnels have an absolute 30-minute limit.
 SIGTERM closes active requests and tunnels; in-flight transfers fail and clients
 must retry. Configuration is loaded on startup; there is no dynamic reload.
 
-Route validation accepts ordinary public unicast addresses only. It rejects
+By default, routes require ordinary public unicast addresses. The proxy rejects
 private, link-local, multicast, documentation, benchmarking and transition
 ranges. IPv6 routes must belong to `2000::/3`; `2001::/23`, `2001:db8::/32`,
 `2002::/16` and `3fff::/20` are conservatively excluded. This also excludes
@@ -38,7 +38,8 @@ some globally reachable special-purpose services. The
 [IANA IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/) and
 [IPv6 registries](https://www.iana.org/assignments/iana-ipv6-special-registry/)
 explain these allocations. Public node/API addresses still require operator
-review and an exact proxy egress policy.
+review and an exact proxy egress policy. The explicit `allowLoopback` option
+exists for local fixtures. Leave it disabled on deployed routes.
 
 CONNECT requires an explicit host:port and one complete initial TLS ClientHello
 with an exact matching lowercase SNI. Fragmented, missing, encrypted, duplicate
@@ -50,7 +51,7 @@ The proxy accepts any HTTP method at an approved destination, including HTTPS
 write operations. Scope Forgejo repository/package credentials independently.
 Never disable certificate verification or put tokens in routes, images or bundles.
 The proxy emits startup/configuration errors, not per-request headers or bodies;
-there is no metrics or HTTP health endpoint in RC7 so far.
+it exposes no metrics or HTTP health endpoint.
 
 ## Kubernetes example
 
@@ -59,11 +60,13 @@ operator-controlled deployment sources. Before applying, replace:
 
 - the runtime image with a verified digest available on the target architecture;
 - Service ClusterIP with a reserved free address in the actual Service CIDR;
-- the route's upstream IP and matching proxy egress CIDR with a verified pin;
+- the upstream hostname, IP address and matching egress CIDR with verified values;
 - infrastructure/workload namespace references if the installation uses other names.
 
-The supplied upstream IP is an RFC observation, not a permanent record of DNS
-or ownership. The example requests 50m CPU / 32Mi memory and limits 500m / 128Mi;
+The example in the source tree uses `forgejo.example.com` and `192.0.2.1`.
+The proxy rejects this documentation address. The published RC7 archive
+uses a real test endpoint. Replace the host, address and `/32` egress rule
+together in either case. The proxy requests 50m CPU / 32Mi memory and limits 500m / 128Mi;
 measure and adjust against the infra namespace quota. Workload quota is separate.
 
 The ConfigMap is immutable and versioned. The Deployment has a read-only rootfs,
@@ -106,9 +109,11 @@ policy is in `20-admission.yaml`, with the workload namespace, and appears in
 bundle inventory in the POLICY phase. Review it before switching Controller.
 Do not hand edit generated bundle files.
 
-`deploy/release/runner-source.example.yaml` is the locally verified two-plugin setup:
-`spawnpod` selects profile default, `spawnpod-source` selects source; both connect
-to the same private socket. The corresponding workflow selection is:
+In the tested [two-plugin configuration](../deploy/release/runner-source.example.yaml),
+`spawnpod` selects the default profile and `spawnpod-source` selects source.
+Both connect to the same private socket. A workflow can request either label.
+Check the [Runner registration scope](SECURITY.md#trust-and-isolation)
+before making the source label available.
 
 ```yaml
 jobs:
@@ -119,7 +124,7 @@ jobs:
   controlled:
     runs-on: spawnpod-source
     steps:
-      - run: git ls-remote https://git.dmedovich.com/OWNER/REPOSITORY.git HEAD
+      - run: git ls-remote https://forgejo.example.com/OWNER/REPOSITORY.git HEAD
 ```
 
 The selected label image must match its profile exactly. The job image needs

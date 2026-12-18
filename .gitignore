@@ -5,3 +5,12 @@ __pycache__/
 dist/
 /spawnpodsdocs
 
+# Local builds and private files from the installation guides
+/spawnpod
+/spawnpod-agent
+/spawnpod-source-proxy
+runner.yaml
+operator.yaml
+kubeconfig
+/admission.yaml
+/installation.yaml

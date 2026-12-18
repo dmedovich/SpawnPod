@@ -17,7 +17,7 @@ import (
 
 func runUpgrade(args []string) error {
 	if len(args) == 0 || (args[0] != "plan" && args[0] != "render" && args[0] != "check") {
-		return errors.New("usage: spawnpod upgrade <plan|render|check> --config PATH --image RUNTIME@sha256:DIGEST --runner-image RUNNER@sha256:DIGEST [--target VERSION]; apply and automatic rollback are not implemented")
+		return commandUsage(args, upgradeUsage)
 	}
 	command := args[0]
 	flags := flag.NewFlagSet("upgrade "+command, flag.ContinueOnError)

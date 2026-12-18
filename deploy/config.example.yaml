@@ -29,7 +29,7 @@ controller:
   # Enable only after service NetworkPolicy, admission and K3s checks pass.
   enableServices: false
 # Replace these sample digests with digests of built, approved images.
-agentImage: registry.example.com/spawnpod-agent@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+agentImage: registry.example.com/spawnpod@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 profiles:
   default:
     network: isolated

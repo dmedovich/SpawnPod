@@ -29,16 +29,27 @@ func TestConfigureClientImpersonatesRestrictedController(t *testing.T) {
 	}
 }
 
+func TestCommandGroupHelp(t *testing.T) {
+	for _, args := range [][]string{{"--help"}, {"-h"}, {"help"}, {"upgrade", "--help"}, {"environments", "-h"}} {
+		if err := run(args); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	for _, args := range [][]string{nil, {"unknown"}, {"environments"}, {"environments", "delete"}, {"upgrade"}, {"upgrade", "apply"}, {"--help", "serve"}} {
+		if err := run(args); err == nil {
+			t.Errorf("accepted invalid invocation %v", args)
+		}
+	}
+}
+
 func TestCommandFlagsDoNotLeakDoctorOptions(t *testing.T) {
 	for _, command := range []string{"validate", "render-admission", "render-deployment", "smoke"} {
 		if err := run([]string{command, "--strict"}); err == nil || !strings.Contains(err.Error(), "flag provided but not defined") {
 			t.Fatalf("%s exposes doctor-only flag: %v", command, err)
 		}
 	}
-	if err := runUpgrade([]string{"apply"}); err == nil {
-		t.Fatal("unimplemented apply accepted")
-	}
 }
+
 func TestUpgradeRenderPreviewAndIdempotence(t *testing.T) {
 	cfg, err := config.Load("../../deploy/config.example.yaml")
 	if err != nil {

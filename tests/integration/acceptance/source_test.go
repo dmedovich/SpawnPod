@@ -65,7 +65,7 @@ func (c *cluster) sourceRunnerProfiles(t *testing.T) {
 	proxyManifest = []byte(strings.NewReplacer(
 		"namespace: infra", "namespace: "+c.cfg.Kubernetes.LeaseNamespace,
 		"kubernetes.io/metadata.name: ci", "kubernetes.io/metadata.name: "+c.cfg.Kubernetes.Namespace,
-		"10.43.0.50", ip.String(), "git.dmedovich.com", host, "138.124.231.231", address,
+		"10.43.0.50", ip.String(), "forgejo.example.com", host, "192.0.2.1", address,
 		"registry.example.com/spawnpod@sha256:"+strings.Repeat("a", 64), c.cfg.AgentImage,
 	).Replace(string(proxyManifest)))
 	proxyManifest, caPath, fixtureID := c.sourceTLSFixture(t, proxyManifest, host, address)

@@ -2,3 +2,8 @@
 .local
 dist
 **/__pycache__
+**/runner.yaml
+**/operator.yaml
+**/kubeconfig
+admission.yaml
+installation.yaml

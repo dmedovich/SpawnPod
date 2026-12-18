@@ -142,7 +142,7 @@ func run(args []string) error {
 			}
 		}
 		return json.NewEncoder(os.Stdout).Encode(engine.RuntimeMetadata{OS: "Linux", Arch: runtime.GOARCH, Environment: values})
-	case "help":
+	case "help", "-h", "--help":
 		_, err := fmt.Fprintln(os.Stdout, "usage: spawnpod-agent serve|serve-service|install|ping|service-ping|invoke|service-start|cancel|copy-in|copy-out|metadata|version")
 		return err
 	default:

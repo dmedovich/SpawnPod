@@ -1,10 +1,26 @@
 # Security model
 
+## Reporting a security issue
+
+Use **Report a vulnerability** on the
+[repository security page](https://github.com/dmedovich/SpawnPod/security)
+if available. Otherwise, open an issue asking for a private contact channel
+and keep the technical details private. Include affected versions, impact
+and a minimal reproducer in the private report. Remove real credentials,
+kubeconfigs, private hostnames and job secrets from all attachments.
+
 ## Trust and isolation
 
 Operators, cluster administrators and Runner registration are trusted.
 Workflow commands are untrusted. The operator controls approved images,
 resource budgets, service definitions and network destinations.
+
+Treat every label offered by a Runner as available to workflows in its
+[registration scope](https://forgejo.org/docs/latest/admin/actions/security/).
+The adapter checks the requested profile and image. It does not authorize
+profiles by repository or actor. If a repository must stay isolated, keep
+the source label off any Runner it can use. Register a separate Runner with
+a narrower scope for repositories that need source access.
 
 Job code and its agent share a container and UID. The supervisor controls
 process lifecycle; it is not an isolation boundary against code in that
@@ -65,7 +81,9 @@ upstream addresses and certificates change. Runner action downloads use a
 separate network path.
 
 A permitted destination can receive secrets sent by a malicious job. Network
-allowlists do not prevent exfiltration to approved hosts.
+allowlists do not prevent exfiltration to approved hosts. The proxy also
+supports an explicit `allowLoopback` route for local test fixtures. Keep it
+disabled on deployed routes.
 
 HTTPS tunnels allow any application method, including registry writes. Scope
 tokens independently of the destination allowlist. Jobs can overwrite their own
@@ -93,6 +111,6 @@ Detection follows the reconciliation interval.
 API outages can delay resource cleanup. Interrupted commands are not replayed.
 Stop Runner scheduling and drain jobs before changing controller or agent versions.
 Running-job migration, mixed-version controllers and automatic schema downgrade
-are unsupported. Preserve records and use the [upgrade procedure](INSTALL.md).
+are unsupported. Preserve records and use the [upgrade procedure](UPGRADES.md).
 
 [VALIDATION.md](VALIDATION.md) documents test coverage and target-cluster checks.

@@ -121,7 +121,7 @@ python3 tests/integration/source-network.py \
   --spawnpod-binary /PATH/spawnpod \
   --runtime-image 'REGISTRY/spawnpod@sha256:RUNTIME_DIGEST' \
   --job-image 'REGISTRY/node-job@sha256:JOB_DIGEST' \
-  --upstream-host git.dmedovich.com --upstream-ip VERIFIED_PUBLIC_IPV4 \
+  --upstream-host forgejo.example.com --upstream-ip VERIFIED_PUBLIC_IPV4 \
   --evidence-dir /PRIVATE/NEW/DIRECTORY
 ```
 

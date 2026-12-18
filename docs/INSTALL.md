@@ -1,19 +1,20 @@
-# Install and operate SpawnPod v0.1.0-rc.6
+# Install and operate SpawnPod
 
-For the complete first-run sequence, resource preflight, private Runner Secret
-creation, image pull troubleshooting and a real workflow, use the
-[Forgejo + K3s quickstart](QUICKSTART-K3S.md).
+Use this guide to verify the release and choose your images. Continue with
+the [K3s quickstart](QUICKSTART-K3S.md) for a first deployment and a real
+Forgejo workflow. For an existing installation, use the [drained upgrade
+procedure](UPGRADES.md).
 
-Supported platform: Linux/amd64, one active controller. Start with a test
-cluster. Review the [security model](SECURITY.md) and
-[validation results](VALIDATION.md).
+Start with a Linux/amd64 test cluster and one active controller. Review the
+[security model](SECURITY.md) and [validation results](VALIDATION.md).
 
 ## Prerequisites
 
-- Kubernetes with stable ValidatingAdmissionPolicy, Restricted Pod Security,
+- Kubernetes 1.34 or later with ValidatingAdmissionPolicy, Restricted Pod Security,
   an enforcing NetworkPolicy implementation, and sufficient ephemeral storage.
   The tested baseline is K3s v1.34.12+k3s1.
-- An existing Forgejo instance and a registered official Runner v13.1.0.
+- An existing Forgejo instance and an official Runner v13.1.0 registration.
+  The quickstart creates the Runner container alongside the controller.
   See [official Runner installation](https://forgejo.org/docs/latest/admin/actions/installation/docker/)
   and [registration](https://forgejo.org/docs/v15.0/admin/actions/registration/).
 - Administrator access for the one-time namespace/RBAC/admission installation.
@@ -28,55 +29,65 @@ cluster. Review the [security model](SECURITY.md) and
 
 ## Verify the downloaded package
 
-Download `SHA256SUMS` and every file it lists from the same release. Choose
-the archive for your host architecture. Run these commands from the download
-directory (amd64 shown).
+The RC7 examples below refer to the October release. That build predates
+the [Go 1.27.5 security fixes](https://go.dev/doc/devel/release#go1.27.5).
+For a test with the updated toolchain, [build a local package](RELEASE.md#build-the-artifacts)
+from current sources. Local previews have no release attestations. Keep
+them separate from published artifacts.
+
+Download all assets from the [same GitHub release](https://github.com/dmedovich/SpawnPod/releases)
+into an empty directory. The following example uses GitHub CLI on Linux/amd64.
+If you downloaded the assets in a browser, skip the `gh release download` line.
 
 ```sh
+release_version=v0.1.0-rc.7
+package="spawnpod_${release_version}_linux_amd64"
+gh release download "$release_version" --repo dmedovich/SpawnPod
+gh attestation verify SHA256SUMS --repo dmedovich/SpawnPod
 sha256sum -c SHA256SUMS
-tar -xzf spawnpod_v0.1.0-rc.6_linux_amd64.tar.gz
-cd spawnpod_v0.1.0-rc.6_linux_amd64
+gh attestation verify "$package.tar.gz" --repo dmedovich/SpawnPod
+tar -xzf "$package.tar.gz"
+cd "$package"
 sha256sum -c BINARY_SHA256SUMS
 ./spawnpod version
 ./spawnpod-agent version
 ./spawnpod-source-proxy version
 ```
 
-All three commands should print `v0.1.0-rc.6`. Checksums detect corruption.
-Archives created by the tag workflow have GitHub build and SBOM attestations;
-verify one with `gh attestation verify ARCHIVE -R dmedovich/SpawnPod`.
-`release.json` identifies the source revision and whether it was dirty. Published packages must have
-`dirty: false`.
+All three versions should match `$release_version`. Check the revision and
+`dirty: false` in `release.json`. The checksums detect corruption. The
+attestations identify the build source. Stop if verification fails.
 
 ## Prepare runtime and Runner images
 
-Releases built by the current tag workflow publish a multi-platform runtime
-image at `ghcr.io/dmedovich/spawnpod:VERSION`. `GHCR_DIGEST` records its
-immutable reference, which is signed using GitHub OIDC and carries SBOM and
-provenance attestations. See [release verification](RELEASE.md#publish).
-Alternatively build from this extracted package and push to your own registry:
+For the published multi-platform image, use the full reference from
+`../GHCR_DIGEST`. Verify its [Cosign signature](RELEASE.md#publish) from the
+download directory. Return to the extracted package directory and set
+`RUNTIME_IMAGE=$(cat ../GHCR_DIGEST)`. The same image supplies the controller,
+agent and optional source proxy.
+
+Alternatively, build the runtime from the extracted package and push to your
+own registry.
 
 ```sh
-podman build --build-arg VERSION=v0.1.0-rc.6 \
-  -f deploy/release/runtime.Dockerfile -t registry.example.com/spawnpod:v0.1.0-rc.6 .
-podman push registry.example.com/spawnpod:v0.1.0-rc.6
+release_version=$(cat VERSION)
+podman build --build-arg VERSION="$release_version" \
+  -f deploy/release/runtime.Dockerfile -t "registry.example.com/spawnpod:$release_version" .
+podman push "registry.example.com/spawnpod:$release_version"
 ```
 
-Record the registry manifest digest and use the immutable
-`registry.example.com/spawnpod@sha256:...` reference. The same runtime image
-provides `/spawnpod`, `/spawnpod-agent` and `/spawnpod-source-proxy`.
-Do not copy a local OCI index digest into a registry reference without
-checking that the registry preserves that digest.
+Set `RUNTIME_IMAGE` to the immutable `registry.example.com/spawnpod@sha256:...`
+reference reported by the registry. A registry may change a local digest.
 
-For an offline single-node K3s installation, import the downloaded OCI
-archive, inspect its manifest digest, and tag the exact named digest:
+For a single-node offline K3s test, use the local image archive and the
+corresponding `IMAGE_DIGEST` from the same release.
 
 ```sh
-sudo k3s ctr -n k8s.io images import --digests ../spawnpod_v0.1.0-rc.6_linux_amd64.oci.tar
+release_version=$(cat VERSION)
+RUNTIME_IMAGE=$(cat ../IMAGE_DIGEST)
+sudo k3s ctr -n k8s.io images import --digests "../spawnpod_${release_version}_linux_amd64.oci.tar"
+sudo k3s ctr -n k8s.io images tag "localhost/spawnpod:$release_version" "$RUNTIME_IMAGE"
 sudo k3s ctr -n k8s.io images list
-# Replace DIGEST below with the manifest digest recorded in the release.
-sudo k3s ctr -n k8s.io images tag localhost/spawnpod:v0.1.0-rc.6 \
-  localhost/spawnpod@sha256:DIGEST
 ```
 
 Import/tag on every eligible node, or use a reachable registry. Obtain the
@@ -85,63 +96,28 @@ for version 13.1.0, verify `/bin/forgejo-runner --version`, record its digest
 and make it available to the cluster. SpawnPod does not redistribute the
 Runner binary in its package.
 
-## Configure and render offline
+Set `RUNNER_IMAGE` to the complete verified Runner image reference including
+its digest. Also choose a digest-pinned **job image** for the approved profile.
+For the smoke test it needs `/bin/sh`, `id`, `uname` and `cat`. For checkout or
+Node-based actions, include Git, CA certificates and a compatible Node runtime.
 
-Copy `deploy/config.example.yaml` to an operator-owned file. Replace both
-sample execution image digests, select explicit resource budgets and keep
-services disabled until tested. `agentImage` points at the released runtime
-image. Define `sourceProxy` plus a source profile only when its proxy and
-network policy can be tested. The example budgets are placeholders, not a
-capacity recommendation for your hardware.
+## First installation
 
-```sh
-./spawnpod validate --config operator.yaml
-./spawnpod render-admission --config operator.yaml > admission.yaml
-./spawnpod render-deployment --config operator.yaml \
-  --controller-image registry.example.com/spawnpod@sha256:YOUR_RUNTIME_DIGEST \
-  --runner-image data.forgejo.org/forgejo/runner@sha256:YOUR_RUNNER_DIGEST \
-  > installation.yaml
-```
+Continue with [step 1 of the K3s quickstart](QUICKSTART-K3S.md#1-prepare-configuration-and-images)
+from the extracted directory. It uses two dedicated namespaces, `infra` for
+Runner and the controller and `ci` for workloads. The supplied static RBAC and
+network files assume these names and the example Lease name. To generate a
+complete set of manifests for custom namespaces, see [installation bundles](UPGRADES.md).
 
-Use full 64-character lowercase hexadecimal digests. The install renderer is
-for the `infra`/`ci` reference layout; it rejects other namespace/Lease names.
-It sets the in-cluster token configuration, private socket path and `:9090`
-monitor address. It deliberately omits any host kubeconfig path.
+Only the controller mounts a projected rotating ServiceAccount token. Runner
+mounts its own registration Secret and waits for the private socket. Both
+containers use UID/GID 10001 and a read-only root filesystem. With private PKI,
+configure trusted CAs for Runner and the job image separately.
 
-Copy `deploy/release/runner.example.yaml` to private `runner.yaml`, mode 0600.
-Fill the registered UUID/shared secret and the reachable Forgejo HTTPS URL.
-Its label image must match the selected SpawnPod profile exactly. Use trusted
-CA certificates in the Runner image for private PKI; never disable TLS
-verification. Job image CA trust is a separate requirement.
-
-## Install
-
-Review all rendered manifests before applying them. With administrator access:
-
-```sh
-kubectl apply -f deploy/security.yaml
-kubectl apply -f deploy/network-default-deny.yaml
-kubectl apply -f admission.yaml
-kubectl -n infra create secret generic spawnpod-runner --from-file=runner.yaml
-kubectl apply -f installation.yaml
-kubectl -n infra rollout status deployment/spawnpod --timeout=180s
-```
-
-The Secret command is for a first install and refuses an existing Secret;
-update it explicitly during credential rotation. The controller receives a
-projected rotating ServiceAccount token. Runner has no token mount, receives
-only its registration Secret, and waits for the controller's socket before
-starting. Both containers run with UID/GID 10001 and a read-only rootfs.
-
-The external source proxy has its own lifecycle and credentials policy. The
-release includes a route config example; a source profile fails preflight
-unless the exact corresponding egress policy is installed. This candidate
-does not deploy the proxy automatically or grant arbitrary DNS/internet access.
-
-The RC7 work-in-progress [source proxy runbook](SOURCE-PROXY.md) describes the
-standalone Kubernetes example, connection limits, route rotation and the pending
-Runner/CNI acceptance gates. Its examples require operator-specific values and
-live verification before use.
+Leave the default profile isolated for the first run. For HTTPS checkout,
+follow the [source proxy runbook](SOURCE-PROXY.md). The operator deploys and
+maintains the proxy separately. Source jobs require a matching egress policy
+and verified routes.
 
 ## Verify the installation
 
@@ -174,30 +150,22 @@ the target node before raising job concurrency.
 
 ## Upgrade, rollback and credentials
 
-1. Quiesce Runner scheduling and wait for active workflows/environments to
-   finish and confirm all job/service resources have been removed. RPC drain
-   does not finish an entire workflow across multiple steps.
-2. Save current operator config, manifests, image digests and non-secret
-   environment records. Keep registration credentials in your secret store.
-3. Render and review the new admission policy and install manifest. Apply the
-   policy before starting a controller that requires its new image allowlist.
-4. Apply the install manifest. Recreate and Lease election ensure one active
-   controller; config checksum changes trigger a new Pod. Repeat doctor,
-   smoke and a real workflow before re-enabling scheduling.
-5. For rollback, restore the matching old config, admission, NetworkPolicy and image digests
-   together, then rerun checks. The local rc.1/rc.2 controller compatibility
-   check uses drained records and the current agent image; it does not migrate
-   running jobs or make the old vulnerable agent safe. Record schemas 1 and 2
-   are readable; unknown
-   future schemas fail closed. Do not downgrade across an untested schema
-   change or delete records to force startup.
-   Controllers through rc.4 require the original default-deny selector
-   `spawnpod.dev/managed: "true"`; restore that baseline while drained before
-   rolling back from a namespace-wide policy. Omit `tombstoneRetention` from
-   configs used by older controllers, which reject unknown fields.
-6. Rotate Runner credentials by replacing the private Secret and restarting
-   the Deployment while quiesced. Kubernetes projected tokens rotate
-   automatically. Review source-route pins and CA expiry independently.
+Follow [the full upgrade and recovery procedure](UPGRADES.md). Pause
+submissions, drain all jobs, stop the old controller and wait for its Pod
+to disappear before changing admission. Preserve the previous bundle, the
+Runner Secret and environment records. Rollback restores the matching policy,
+network, RBAC, config and images together.
+
+Record schemas 1 and 2 are readable. Unknown versions block startup. Do not
+delete records to force a downgrade. Controllers through rc.4 require the
+original `spawnpod.dev/managed: "true"` default-deny selector. Omit
+`tombstoneRetention` from configs for versions that reject it. The historical
+rc.1/rc.2 controller test used the current agent image. Avoid the vulnerable
+rc.1 agent.
+
+Rotate Runner credentials by replacing the private Secret and restarting
+the Deployment while quiesced. Kubernetes projected tokens rotate
+automatically. Review source route pins and CA expiry independently.
 
 For diagnosis use `environments list`, `environments inspect ID` and
 `environments cleanup --dry-run` with the configured identity. The last
@@ -216,9 +184,3 @@ presence and the record-level cleanup decision. `doctor --strict` fails on
 quota headroom or local-image warnings; `doctor --installation` additionally
 checks the Runner Secret key, mounted config and infra quota with operator
 credentials. See the quickstart for identity and quota limitations.
-
-## Upcoming declarative upgrade tooling
-
-The rc.6 upgrade workflow generates and checks a coordinated installation
-bundle. See [UPGRADES.md](UPGRADES.md) for phase gates, explicit GitOps application,
-image verification limits and recovery. These commands are not in rc.5 binaries.

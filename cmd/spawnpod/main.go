@@ -23,8 +23,53 @@ import (
 
 var version = "dev"
 
+const usage = `SpawnPod runs Forgejo Actions jobs in Kubernetes Pods.
+
+Usage
+  spawnpod COMMAND [options]
+
+Offline
+  validate           Check an operator configuration
+  render-admission   Print workload policy, limits and quota
+  render-deployment  Print the controller and Runner installation
+  version            Print the build version
+
+Operations
+  doctor             Check the installed policies, permissions and quotas
+  smoke              Run a test job through the controller socket
+  environments       List, inspect or preview cleanup of job environments
+  upgrade            Plan, render or check an installation bundle
+  serve              Start the controller and listen for Runner requests
+
+Try "spawnpod validate --config deploy/config.example.yaml" without a cluster.
+Use "spawnpod COMMAND --help" for options.`
+
+const environmentsUsage = `Usage
+  spawnpod environments list --config PATH
+  spawnpod environments inspect --config PATH ID
+  spawnpod environments cleanup --config PATH --dry-run
+
+All three commands are read-only. Cleanup prints a preview.`
+
+const upgradeUsage = `Usage
+  spawnpod upgrade plan   --config PATH --image RUNTIME --runner-image RUNNER [--kubeconfig PATH]
+  spawnpod upgrade render --config PATH --image RUNTIME --runner-image RUNNER --output-dir DIR [--check]
+  spawnpod upgrade check  --config PATH --image RUNTIME --runner-image RUNNER --manifests DIR [--phase switch|ready]
+
+Both images require a sha256 digest. The target defaults to this binary's version.
+Plan runs offline unless you pass --kubeconfig. Render writes local files.
+Check reads the cluster. Use "spawnpod upgrade COMMAND --help" for all options.`
+
+func commandUsage(args []string, help string) error {
+	if len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
+		_, err := fmt.Fprintln(os.Stdout, help)
+		return err
+	}
+	return errors.New(help)
+}
+
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -42,7 +87,7 @@ func run(args []string) error {
 		return runEnvironments(args[1:])
 	}
 	if len(args) == 0 || (args[0] != "serve" && args[0] != "validate" && args[0] != "render-admission" && args[0] != "render-deployment" && args[0] != "doctor" && args[0] != "smoke") {
-		return errors.New("usage: spawnpod <serve|validate|render-admission|render-deployment|doctor|smoke> --config PATH; spawnpod environments <list|inspect|cleanup>; spawnpod upgrade <plan|render|check>; or spawnpod version")
+		return commandUsage(args, usage)
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	path := flags.String("config", "", "path to strict YAML configuration")
@@ -152,7 +197,7 @@ func configureClient(cfg config.Config, asController bool) (kubernetes.Interface
 
 func runEnvironments(args []string) error {
 	if len(args) == 0 || (args[0] != "list" && args[0] != "inspect" && args[0] != "cleanup") {
-		return errors.New("usage: spawnpod environments list --config PATH; inspect --config PATH ID; cleanup --config PATH --dry-run")
+		return commandUsage(args, environmentsUsage)
 	}
 	command := args[0]
 	flags := flag.NewFlagSet("environments "+command, flag.ContinueOnError)
@@ -162,7 +207,7 @@ func runEnvironments(args []string) error {
 		return err
 	}
 	if *path == "" || (command == "inspect" && flags.NArg() != 1) || (command != "inspect" && flags.NArg() != 0) || (command == "cleanup" && !*dryRun) || (command != "cleanup" && *dryRun) {
-		return errors.New("usage: spawnpod environments list --config PATH; inspect --config PATH ID; cleanup --config PATH --dry-run")
+		return errors.New(environmentsUsage)
 	}
 	cfg, err := config.Load(*path)
 	if err != nil {

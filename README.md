@@ -1,97 +1,112 @@
 # SpawnPod
 
-Run Forgejo Actions jobs in Kubernetes Pods, without a Docker daemon.
+**Run each Forgejo Actions job in its own Kubernetes Pod without a Docker daemon.**
 
-SpawnPod plugs into the official Forgejo Runner. The Runner reads your workflow
-and decides which steps to execute; SpawnPod creates the job environment,
-runs commands, moves workspace files and cleans up Kubernetes resources.
+Keep the official Forgejo Runner and your workflow files. A `runs-on` label
+selects a profile you control. SpawnPod checks the image and time limit, creates
+a Pod, and shares its workspace across steps. If the controller stops mid-command,
+its replacement uses the saved record to clean up without replaying the command.
 
-It is intended for operators who already use Kubernetes and want to decide
-exactly which images, resources and network access their CI jobs may use.
+[Release candidate v0.1.0-rc.7](https://github.com/dmedovich/SpawnPod/releases/tag/v0.1.0-rc.7)
+· [K3s quickstart](docs/QUICKSTART-K3S.md)
+· [Security model](docs/SECURITY.md)
+· [Test results](docs/VALIDATION.md)
 
-**Status: v0.1.0-rc.6 release candidate.** Linux/amd64 was validated locally
-with Forgejo Runner on earlier candidates, including private HTTPS checkout.
-Linux/arm64 artifacts have not been tested on target hardware. See the
-[validation results](docs/VALIDATION.md) and
-[security model](docs/SECURITY.md).
+The source tree includes [Go security updates](https://go.dev/doc/devel/release#go1.27.5)
+that postdate the RC7 binaries. Use the source checkout for the demo.
 
-## How it works
+## Try it without a cluster
 
-```text
-Forgejo → official Runner → SpawnPod → Kubernetes job Pod
-                             │         ├─ workspace
-                             │         └─ process supervisor
-                             └─ approved service Pods
-```
-
-The Runner and controller communicate over a private Unix socket. The
-controller has a restricted Kubernetes identity. Job Pods have no Kubernetes
-API token, run as a fixed non-root user and use approved images pinned by digest.
-State is kept in ConfigMaps so a restarted controller can find interrupted work
-and retry cleanup.
-
-## What you get
-
-- Execution profiles with image allowlists, CPU/RAM/storage limits and deadlines.
-- A workspace shared between a job's steps, streamed output and file transfer.
-- Optional approved service containers and controlled source-network access.
-- Generated admission policy, RBAC, quotas and default-deny NetworkPolicies.
-- Recovery reconciliation, health/readiness endpoints and Prometheus metrics.
-- Linux/amd64 and Linux/arm64 binaries, a multi-platform OCI runtime image,
-  release checksums, SBOMs and provenance attestations.
-
-SpawnPod supports **Forgejo Runner v13.1.0** and its experimental plugin
-protocol. It does not provide arbitrary Docker compatibility, privileged
-Docker-in-Docker, cross-job caches or a strong isolation boundary between
-hostile tenants sharing a node. See the [specification](docs/SPEC.md).
-
-## Try it
-
-You need a Linux/amd64 Kubernetes test cluster with enforcing NetworkPolicy,
-stable ValidatingAdmissionPolicy, a registered Forgejo Runner and a suitable
-job image containing your workflow's tools. Node-based actions need Node in
-that image; the SpawnPod runtime image contains only the SpawnPod binaries.
-
-Start with the [installation guide](docs/INSTALL.md). It covers package
-verification, approved image digests, policy installation and Runner setup.
-The sample configuration has placeholder digests and must be edited first.
-
-To build from source with the release-tested Go 1.27.2 toolchain:
+On Linux with Go and Make, run the demo from a source checkout.
 
 ```sh
-make check
-./scripts/release.sh
-./scripts/release.sh "$(cat VERSION)" arm64
-./scripts/release-image.sh
+git clone https://github.com/dmedovich/SpawnPod.git
+cd SpawnPod
+make demo
 ```
 
-The release scripts require clean, committed sources and write to `dist/`.
-They do not upload or deploy anything. `go 1.26.0` in `go.mod` sets the
-minimum Go version; `toolchain go1.27.2` selects the preferred toolchain.
-With automatic selection enabled, Go downloads it if needed. See
-[Go toolchain selection](https://go.dev/doc/toolchain).
+The demo sends two simulated Runner requests through the Forgejo adapter and
+uses an in-memory Kubernetes API. Watch an unapproved image get rejected before
+any API call, then see an approved Pod created and removed after a simulated
+controller restart. It reads the example configs, requires no credentials and
+runs no containers. Go may download the toolchain and dependencies on first use.
 
-## Documentation
+To inspect the policies the controller expects, run
+`go run ./cmd/spawnpod render-admission --config deploy/config.example.yaml`.
+The example digests are placeholders. Replace them before installation.
 
-- [Installation and operations](docs/INSTALL.md)
-- [Forgejo + K3s quickstart and cleanup diagnostics](docs/QUICKSTART-K3S.md)
-- [Architecture and lifecycle](docs/ARCHITECTURE.md)
-- [Release specification](docs/SPEC.md)
-- [Security model and installation requirements](docs/SECURITY.md)
-- [Validation and local K3s acceptance](docs/VALIDATION.md)
-- [Release process](docs/RELEASE.md) and [candidate release notes](docs/releases/v0.1.0-rc.6.md)
+## Run a workflow
 
-## Repository
+After [installing SpawnPod and registering Runner](docs/QUICKSTART-K3S.md),
+save this as `.forgejo/workflows/spawnpod.yml` and dispatch it from Forgejo.
+The default profile works without checkout, Node.js or external network access.
 
-| Directory | Contents |
-|---|---|
-| `cmd/` | Controller, in-Pod agent and source proxy entry points |
-| `internal/` | Forgejo adapter, lifecycle engine, Kubernetes provider and supervisor |
-| `deploy/` | Installation manifests and runtime image recipe |
-| `tests/integration/` | K3s acceptance suite, workflow fixtures and test setup |
-| `scripts/` | Release packaging |
-| `docs/` | Maintained public documentation bundled with releases |
+```yaml
+name: SpawnPod smoke test
+on: workflow_dispatch
+jobs:
+  smoke:
+    runs-on: spawnpod
+    steps:
+      - shell: sh
+        run: echo "hello from step one" > message.txt
+      - shell: sh
+        run: cat message.txt
+```
 
+Both steps run in the same Pod. The second prints `hello from step one`.
+The [full smoke workflow](deploy/release/workflow-smoke.yml) also checks the
+user ID and the absence of the standard Kubernetes API token file.
 
-Licensed under [Apache-2.0](LICENSE). The vendored Forgejo plugin schema retains
-its upstream MIT notice.
+## What the operator controls
+
+```text
+        Forgejo
+           ▲
+           │
+infra   Official Runner ── Unix socket ──► SpawnPod controller
+                                               │ Kubernetes API
+ci                                             ├─ Job Pod with /workspace
+                                               ├─ Optional service Pods
+                                               └─ ConfigMap for recovery
+```
+
+- **Images and resources.** Each [profile](deploy/config.example.yaml) pins an
+  image by digest and sets the UID, CPU, memory, storage and lifetime. The
+  installation bundle includes admission policies, RBAC, quotas and network policies.
+- **Credentials.** Only Runner mounts its registration Secret. Only the
+  controller receives a Kubernetes API token. Job Pods run as non-root with
+  a read-only root filesystem.
+- **Network access.** Start with default-deny networking. For HTTPS checkout,
+  add a [separate source profile and proxy](docs/SOURCE-PROXY.md) with approved
+  destinations. Workflows in the Runner's [registration scope](docs/SECURITY.md#trust-and-isolation)
+  can request either label. Runner downloads action code over its own network path.
+- **Recovery.** The controller tracks resource identities in ConfigMaps and
+  retries cleanup after interruptions. Inspect records with `spawnpod environments`
+  and check an installation with `spawnpod doctor`.
+
+## Compatibility and limits
+
+Tested with **Forgejo Runner v13.1.0** and K3s v1.34.12+k3s1 on Linux/amd64.
+The [Runner plugin protocol](https://forgejo.org/2026-09-runner-release-v131/)
+is experimental. Other Runner versions and execution on ARM64 remain unverified.
+The cluster needs Kubernetes 1.34 or later, admission policy support and a
+network plugin that enforces NetworkPolicy.
+
+Use one active controller. Job Pods share the node kernel. Mutually hostile
+tenants need a separate isolation boundary. Privileged Docker-in-Docker,
+arbitrary Pod specs, SSH checkout and cross-job caches are unsupported.
+
+## Documentation and feedback
+
+- [Verify a release and prepare images](docs/INSTALL.md) · [Upgrade and roll back](docs/UPGRADES.md)
+- [Architecture and lifecycle](docs/ARCHITECTURE.md) · [Protocol and limits](docs/SPEC.md)
+- [RC7 release notes](docs/releases/v0.1.0-rc.7.md) · [Build a release](docs/RELEASE.md)
+- [Contribute or report a problem](CONTRIBUTING.md) · [Report a security issue](docs/SECURITY.md#reporting-a-security-issue)
+
+Feedback from other clusters is especially useful. Include the Runner and
+Kubernetes versions, network plugin and which step succeeded or failed.
+Remove credentials and private URLs before sharing logs.
+
+Licensed under [Apache-2.0](LICENSE). The vendored Forgejo plugin schema
+retains its upstream MIT notice.

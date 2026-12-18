@@ -29,20 +29,12 @@ func TestServiceProcessSurvivesStartConnection(t *testing.T) {
 			t.Error("service server did not stop")
 		}
 	}()
-	deadline := time.Now().Add(time.Second)
-	for {
-		if _, err := os.Stat(socket); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("service socket was not created")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForSupervisor(t, socket)
 	request := Request{Op: "start_service", ID: "service", Argv: []string{"sh", "-c", `printf %s "$SERVICE_TOKEN" > "$OUTPUT_FILE"; sleep 10`}, Env: map[string]string{"SERVICE_TOKEN": "private-value", "OUTPUT_FILE": output}, TimeoutMillis: 5000}
 	if err := Run(context.Background(), socket, request, func(Event) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
+	deadline := time.Now().Add(time.Second)
 	for {
 		content, err := os.ReadFile(output)
 		if err == nil && string(content) == "private-value" {
@@ -67,16 +59,7 @@ func TestServiceServerStopsWhenChildExits(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- (&ServiceServer{Socket: socket, TermGrace: 100 * time.Millisecond}).Serve(ctx) }()
-	deadline := time.Now().Add(time.Second)
-	for {
-		if _, err := os.Stat(socket); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("service socket was not created")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForSupervisor(t, socket)
 	request := Request{Op: "start_service", ID: "service", Argv: []string{"sh", "-c", "exit 0"}, TimeoutMillis: 1000}
 	if err := Run(context.Background(), socket, request, func(Event) error { return nil }); err != nil {
 		t.Fatal(err)
