@@ -108,6 +108,22 @@ not a workstation/server installer. The release workflow uses it as a gate.
 
 ## RC7 network gate
 
+On the disposable GitHub runner, `upgrade-ci.sh` selects a public HTTPS
+control before rendering policies. The VM resolves IPv4 addresses for
+`data.forgejo.org` and then `codeberg.org` as needed. It checks each candidate
+against the proxy's public route rules and requires a valid TLS certificate
+and a Forgejo version response from the exact IP. Set both
+`SPAWNPOD_SOURCE_UPSTREAM_HOST` and `SPAWNPOD_SOURCE_UPSTREAM_IP` to test
+a specific route instead. An explicit route never falls back to another host.
+
+The network probes and Runner acceptance use the same host and IP. A positive
+HTTPS probe can retry once after a timeout within its original 12-second
+deadline. Tunnel probes can retry only after CONNECT succeeds. Denial checks,
+TLS verification errors and unexpected HTTP responses never retry. A failure
+at `source-upstream` means the VM could not select a working control. A
+`control: https-direct` failure means the control Pod failed to reach the pinned
+API directly. Neither case establishes a proxy failure. Both fail the run.
+
 `source-network.py` needs Python/PyYAML, kubectl, a loopback local K3s API, the
 current CLI, and digest-pinned runtime and Node/CA job images. It creates three
 unique Restricted namespaces, runs the actual source proxy Deployment and

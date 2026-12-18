@@ -13,8 +13,6 @@ chmod 700 "$repo_root/.local" "$evidence"
 umask 077
 previous_version=v0.1.0-rc.6
 k3s_version=v1.34.12+k3s1
-source_upstream_host=${SPAWNPOD_SOURCE_UPSTREAM_HOST:-git.dmedovich.com}
-source_upstream_ip=${SPAWNPOD_SOURCE_UPSTREAM_IP:-138.124.231.231}
 runner_image=data.forgejo.org/forgejo/runner@sha256:96af81b1b0cd928f3f135fb8dc021d47cff868c151a4fd28af971e892990ee7a
 forgejo_image=codeberg.org/forgejo/forgejo@sha256:91a5310c86934339e16bd06b6078aada836e3d8935b2d70f6598108cbfaed5d1
 stage=build
@@ -95,6 +93,13 @@ for filename, name, output in [('runtime.oci.tar', 'localhost/spawnpod:upgrade-c
 PY
 previous_image=$(cat "$evidence/IMAGE_DIGEST")
 sudo k3s ctr -n k8s.io images tag "localhost/spawnpod:$previous_version" "$previous_image"
+
+# Select on the disposable VM before rendering any policies. Both network
+# gates below must use this same pin, even if a later request fails.
+stage=source-upstream
+upstream=$(go run ./tests/integration/ciupstream)
+read -r source_upstream_host source_upstream_ip <<< "$upstream"
+printf 'Pinned HTTPS control for both network gates: %s (%s)\n' "$source_upstream_host" "$source_upstream_ip"
 
 stage=source-network
 python3 tests/integration/source-network.py \

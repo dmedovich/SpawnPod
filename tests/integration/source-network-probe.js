@@ -28,15 +28,43 @@ if (mode === 'tcp-allow' || mode === 'tcp-deny') {
   socket.send(packet, port, address);
   setTimeout(() => finish(mode === 'dns-deny', 'DNS timeout'), 2000);
 } else if (mode === 'https-direct') {
-  const request = https.get({host: address, port, servername: host, headers: {Host: host}, path: '/api/v1/version', timeout: 5000}, response => {
+  runHTTPS(direct);
+} else if (['https-proxy', 'host-deny', 'port-deny', 'sni-deny'].includes(mode)) {
+  runHTTPS(tunnel);
+} else {
+  finish(false, 'unknown probe mode');
+}
+
+// Retry a timed-out positive GET once against the same pin. Keep the original
+// overall deadline and ignore late socket events from the discarded attempt.
+function runHTTPS(probe, retry = true) {
+  let active = true;
+  probe((ok, detail) => {
+    if (!active) return;
+    active = false;
+    if (retry && !ok && detail === 'HTTPS timeout' && (mode === 'https-direct' || mode === 'https-proxy')) {
+      return runHTTPS(probe, false);
+    }
+    finish(ok, retry ? detail : `${detail} (retried after HTTPS timeout)`);
+  });
+}
+
+function direct(finish) {
+  // An HTTP socket inactivity timeout can miss a stalled TLS handshake.
+  const request = https.get({host: address, port, servername: host, headers: {Host: host}, path: '/api/v1/version', signal: AbortSignal.timeout(5000)}, response => {
     response.resume();
     response.on('end', () => finish(response.statusCode === 200, `HTTPS ${response.statusCode}`));
   });
-  request.on('timeout', () => request.destroy(new Error('HTTPS timeout')));
-  request.on('error', error => finish(false, error.code || error.message));
-} else if (['https-proxy', 'host-deny', 'port-deny', 'sni-deny'].includes(mode)) {
+  request.on('error', error => finish(false, error.code === 'ABORT_ERR' ? 'HTTPS timeout' : error.code || error.message));
+}
+
+function tunnel(finish) {
   const socket = net.connect({host: address, port});
-  socket.setTimeout(5000, () => finish(false, 'proxy timeout'));
+  let connected = false;
+  socket.setTimeout(5000, () => {
+    socket.destroy();
+    finish(false, connected ? 'HTTPS timeout' : 'proxy timeout');
+  });
   socket.on('error', error => finish(false, error.code));
   const authority = mode === 'host-deny' ? 'unlisted.example.invalid:443' : `${host}:${mode === 'port-deny' ? 444 : 443}`;
   socket.on('connect', () => socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`));
@@ -51,6 +79,7 @@ if (mode === 'tcp-allow' || mode === 'tcp-deny') {
     if (mode === 'host-deny' || mode === 'port-deny') return finish(status === 403, `CONNECT ${status}`);
     if (status !== 200) return finish(false, `CONNECT ${status}`);
     if (header.length !== end + 4) return finish(false, 'unexpected tunnel bytes');
+    connected = true;
     socket.removeAllListeners('error');
     const secured = tls.connect({socket, servername: mode === 'sni-deny' ? 'mismatch.example.invalid' : host, rejectUnauthorized: true});
     let established = false;
@@ -65,9 +94,13 @@ if (mode === 'tcp-allow' || mode === 'tcp-deny') {
       if (response.length > 1048576) finish(false, 'oversized HTTPS response');
     });
     secured.on('error', error => finish(mode === 'sni-deny' && !established, error.code || error.message));
-    secured.on('end', () => finish(mode === 'sni-deny' ? !established : /^HTTP\/1\.[01] 200 /.test(response) && response.includes('version'), established ? 'verified HTTPS 200' : 'TLS tunnel closed'));
+    secured.on('end', () => {
+      if (!established) return finish(mode === 'sni-deny', 'TLS tunnel closed');
+      const code = /^HTTP\/1\.[01] (\d{3}) /.exec(response)?.[1];
+      if (code !== '200') return finish(false, `HTTPS ${code || 'invalid response'}`);
+      if (!response.includes('version')) return finish(false, 'HTTPS 200 without a version');
+      finish(true, 'verified HTTPS 200');
+    });
   }
   socket.on('data', proxyResponse);
-} else {
-  finish(false, 'unknown probe mode');
 }
